@@ -1,0 +1,46 @@
+name: Build VireonOS
+
+# Runs when VERSION changes on main, or by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [VERSION]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y e2fsprogs xz-utils
+
+      - name: Build image
+        run: OUT="$RUNNER_TEMP/out" bash build/build.sh
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(tr -d ' \n' < VERSION)
+          cd "$RUNNER_TEMP/out"
+          cat > notes.md <<NOTES
+          VireonOS $V for the Samsung Galaxy Tab A8 (SM-X200 / SM-X205).
+
+          - \`VireonOS-$V-arm64-ab.img.xz\`: system image used by the built-in updater and for a permanent install (unpack, then \`fastboot flash system\`).
+          - \`VireonOS-$V-arm64-ab-dsu.gz\`: the same image packed for a DSU test boot next to One UI. KEY_SYSTEM_SIZE is in \`build-info.txt\`.
+
+          Based on phhusson AOSP 12.1 v416 (vanilla).
+          NOTES
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --title "VireonOS $V" --notes-file notes.md --latest \
+            VireonOS-$V-arm64-ab.img.xz VireonOS-$V-arm64-ab-dsu.gz ota.json SHA256SUMS build-info.txt
